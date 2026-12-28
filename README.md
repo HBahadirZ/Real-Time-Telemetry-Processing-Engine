@@ -2,19 +2,19 @@
 
 [![CI](https://github.com/HBahadirZ/Real-Time-Telemetry-Processing-Engine/actions/workflows/ci.yml/badge.svg)](https://github.com/HBahadirZ/Real-Time-Telemetry-Processing-Engine/actions/workflows/ci.yml)
 
-A high-throughput, event-driven pipeline for ingesting, processing, and visualizing real-time IoT-style telemetry. Built with async Python microservices, Redis Streams, TimescaleDB, and a React live dashboard.
+An event-driven pipeline for ingesting, processing, and visualizing real-time IoT-style telemetry. Built with async Python microservices, Redis Streams, TimescaleDB, and a React live dashboard.
 
 ## Overview
 
-This project simulates thousands of concurrent devices sending high-frequency sensor data. The system uses **async I/O end-to-end**: producers POST compact Protobuf payloads, the API enqueues to Redis in milliseconds, a background worker validates and batch-writes to TimescaleDB, and live aggregates and anomaly alerts stream to the browser over WebSockets.
+A load generator simulates many devices sending sensor data at once. The system uses **async I/O end-to-end**: producers POST compact Protobuf payloads, the API enqueues to Redis in milliseconds, a background worker validates and batch-writes to TimescaleDB, and live aggregates and anomaly alerts stream to the browser over WebSockets.
 
 ## Features
 
 - **Fast ingestion** — `POST /telemetry` returns `202 Accepted` without blocking on the database
-- **Redis Streams** — Durable buffer with consumer groups for at-least-once delivery
+- **Redis Streams** — Durable buffer with a consumer group; messages are acknowledged only after the database commit
 - **Batch persistence** — Worker flushes up to 500 rows per transaction into a TimescaleDB hypertable
 - **Schema validation** — Pydantic v2 after Protobuf decode; invalid payloads return `400`
-- **10-second windows** — Per-device and global rolling averages
+- **10-second windows** — Per-device and global averages over tumbling windows
 - **Anomaly detection** — Temperature threshold alerts persisted and pushed live via pub/sub
 - **Load simulator** — asyncio + aiohttp generator with tunable device count and concurrency
 - **React dashboard** — Live chart, alert feed, and WebSocket connection stats
@@ -97,17 +97,17 @@ uv run ruff check src tests
 
 ## Results
 
-Validated with a live run: **80 simulated devices**, ~3 req/s each, batch size 2, for ~25 seconds against the full Docker stack.
+Numbers from local runs against the full Docker stack over about 20 minutes, read from TimescaleDB by `make visuals` and saved in [`results/summary.json`](results/summary.json).
 
 ### Measured outcomes
 
 | Metric | Value |
 |--------|-------|
-| Raw events ingested | **120,670** |
-| Unique devices | **103** |
-| Aggregate windows stored | **44,476** |
-| Temperature anomalies (≥ 85 °C) | **15,670** |
-| Mean temperature | **56.5 °C** |
+| Raw events stored | **124,940** (about 107 per second on average) |
+| Unique device IDs | **107** |
+| Aggregate rows stored | **46,036** |
+| Temperature anomalies (85 °C threshold) | **16,174** |
+| Mean temperature | **56.4 °C** |
 | Test suite | **17 / 17 passed** |
 
 ### Capabilities delivered
@@ -115,8 +115,8 @@ Validated with a live run: **80 simulated devices**, ~3 req/s each, batch size 2
 | Area | Outcome |
 |------|---------|
 | Ingest path | Protobuf → Redis only; no DB on the hot path |
-| Throughput | Sustained multi-device load with sub-500 ms median accept latency in tests |
-| Durability | Consumer groups + ACK-after-commit |
+| Accept latency | A test fails if the median accept time reaches 500 ms |
+| Durability | Consumer group + ACK after commit |
 | Analytics | 10s tumbling windows → `telemetry_aggregates` |
 | Operations | Anomalies in DB + live WebSocket push |
 | API errors | Malformed Protobuf returns `400 Bad Request` |
@@ -125,7 +125,7 @@ Validated with a live run: **80 simulated devices**, ~3 req/s each, batch size 2
 
 Dark-theme charts generated from **live TimescaleDB data** (`make visuals`):
 
-**Pipeline summary** — metrics, data flow, and component readiness.
+**Pipeline summary** — totals and data flow.
 
 ![Pipeline summary](results/figures/pipeline_summary.png)
 
@@ -133,7 +133,7 @@ Dark-theme charts generated from **live TimescaleDB data** (`make visuals`):
 
 ![Temperature over time](results/figures/temperature_timeseries.png)
 
-**Global aggregates** — 10-second rolling average temperature.
+**Global aggregates** — average temperature per 10-second window.
 
 ![Global aggregates](results/figures/global_aggregates.png)
 
@@ -175,6 +175,12 @@ See [`.env.example`](.env.example) for all variables. Key settings: `REDIS_URL`,
 - **Redis Streams** — Consumer groups, pending entries, ACK semantics.
 - **Batch inserts** — Bulk writes to PostgreSQL/TimescaleDB.
 - **Backpressure** — Worker backs off and delays ACKs when the DB or buffer is saturated.
+
+## Known limitations
+
+- If a worker crashes, the messages it had read but not acknowledged stay pending. Nothing reclaims them yet (`XAUTOCLAIM` would).
+- Anomalies and aggregates are written before the raw batch is committed, so a retry can store them twice.
+- The simulator draws temperatures uniformly from 18 to 95 °C, so about 13% of events are anomalies by design.
 
 ## Contributing
 
