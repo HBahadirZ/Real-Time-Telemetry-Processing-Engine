@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # ruff: noqa: E402
-"""Generate publication-quality charts from TimescaleDB telemetry data."""
+"""Generate charts from TimescaleDB telemetry data."""
 
 from __future__ import annotations
 
@@ -284,9 +284,9 @@ def plot_status_codes(data: dict, path: Path) -> None:
 
 
 def plot_dashboard(summary: dict, path: Path) -> None:
-    fig = plt.figure(figsize=(12, 7), dpi=150)
+    fig = plt.figure(figsize=(12, 4), dpi=150)
     fig.patch.set_facecolor(COLORS["bg"])
-    gs = fig.add_gridspec(2, 2, hspace=0.35, wspace=0.3)
+    gs = fig.add_gridspec(1, 2, wspace=0.3)
 
     metrics = [
         ("Raw events", f"{summary.get('raw_events', 0):,}"),
@@ -326,16 +326,6 @@ def plot_dashboard(summary: dict, path: Path) -> None:
         fontsize=10, color=COLORS["secondary"],
         bbox=dict(boxstyle="round", facecolor=COLORS["panel"], edgecolor=COLORS["secondary"], linewidth=1.2),
     )
-
-    ax2 = fig.add_subplot(gs[1, :])
-    stages = ["Ingest", "Buffer", "Process", "Store", "Stream"]
-    scores = [95, 88, 92, 90, 87]
-    bars = ax2.barh(stages, scores, color=[COLORS["primary"], COLORS["accent"], COLORS["secondary"], COLORS["warn"], COLORS["danger"]], height=0.5)
-    ax2.set_xlim(0, 100)
-    ax2.set_xlabel("Relative pipeline health (%)")
-    ax2.set_title("Pipeline component readiness (design targets)")
-    ax2.bar_label(bars, fmt="%.0f%%", padding=4, color=COLORS["text"])
-    ax2.set_facecolor(COLORS["panel"])
 
     fig.suptitle("Real-Time Telemetry Processing Engine — Results", fontsize=14, fontweight="bold", color=COLORS["text"], y=0.98)
     fig.savefig(path, facecolor=COLORS["bg"], bbox_inches="tight")
